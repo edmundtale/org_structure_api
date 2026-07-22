@@ -1,18 +1,28 @@
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase
+
 from app.config import settings
 
-# Создаем асинхронный движок (подключение к БД)
-engine = create_async_engine(settings.DATABASE_URL, echo=False)
+# Создаем асинхронный движок
+engine = create_async_engine(
+    settings.DATABASE_URL,
+    echo=True,
+)
 
-# Создаем фабрику сессий
-async_session_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+# Фабрика сессий
+AsyncSessionLocal = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
+)
 
-# Базовый класс для всех моделей
+# Базовый класс для моделей
 class Base(DeclarativeBase):
     pass
 
-# Эта функция понадобится нам позже для API
-async def get_async_session():
-    async with async_session_maker() as session:
+
+# --- ВОТ ЭТА ФУНКЦИЯ, КОТОРОЙ НЕ ХВАТАЛО ---
+async def get_db() -> AsyncSession:
+    """Генератор сессией БД для FastAPI (Dependency)"""
+    async with AsyncSessionLocal() as session:
         yield session
