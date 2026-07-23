@@ -1,16 +1,31 @@
+version: '3.8'
+
 services:
+  # Сервис базы данных PostgreSQL
   db:
     image: postgres:15-alpine
-    container_name: org_structure_db
+    container_name: org_db
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: mysecretpassword
-      POSTGRES_DB: org_db
+      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_DB: org_structure
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+
+  # Сервис нашего FastAPI приложения
+  web:
+    build: .
+    container_name: org_api
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgrespassword@db:5432/org_structure
+    depends_on:
+      - db
 
 volumes:
   postgres_data:
