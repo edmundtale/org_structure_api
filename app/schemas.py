@@ -8,11 +8,9 @@ from pydantic import BaseModel, ConfigDict
 
 # Базовая схема с общими полями
 class EmployeeBase(BaseModel):
-    first_name: str
-    last_name: str
+    full_name: str
     position: str
-    salary: float
-    hired_at: date
+    hired_at: Optional[date] = None
     department_id: int
 
 # Схема для создания сотрудника (передается в POST-запросе)
@@ -21,8 +19,7 @@ class EmployeeCreate(EmployeeBase):
 
 # Схема для обновления данных сотрудника (все поля опциональны)
 class EmployeeUpdate(BaseModel):
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
+    full_name: Optional[str] = None
     position: Optional[str] = None
     salary: Optional[float] = None
     hired_at: Optional[date] = None

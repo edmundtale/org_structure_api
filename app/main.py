@@ -110,9 +110,13 @@ async def create_employee(
 
 
 @app.get("/employees/", response_model=List[schemas.EmployeeResponse])
-async def read_employees(db: AsyncSession = Depends(get_db)):
-    """Получить список всех сотрудников"""
-    return await crud.get_employees(db)
+async def read_employees(
+    skip: int = 0,
+    limit: int = 100,
+    db: AsyncSession = Depends(get_db)
+):
+    """Получить список сотрудников с пагинацией (skip - пропустить, limit - количество)"""
+    return await crud.get_employees_paginated(db, skip=skip, limit=limit)
 
 
 @app.get("/employees/{emp_id}", response_model=schemas.EmployeeResponse)
@@ -146,3 +150,23 @@ async def delete_employee(emp_id: int, db: AsyncSession = Depends(get_db)):
     success = await crud.delete_employee(db, emp_id)
     if not success:
         raise HTTPException(status_code=404, detail="Сотрудник не найден")
+
+
+@app.get("/departments/{dept_id}/employees", response_model=List[schemas.EmployeeResponse])
+async def read_department_employees(
+        dept_id: int,
+        include_children: bool = False,
+        db: AsyncSession = Depends(get_db)
+):
+    """
+    Получить сотрудников подразделения.
+    - include_children=False: только сотрудники этого отдела
+    - include_children=True: сотрудники этого отдела и всех его подотделов
+    """
+    dept = await crud.get_department_by_id(db, dept_id)
+    if not dept:
+        raise HTTPException(status_code=404, detail="Подразделение не найдено")
+
+    return await crud.get_employees_by_department(db, dept_id, include_children=include_children)
+
+

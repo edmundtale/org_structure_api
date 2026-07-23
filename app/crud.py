@@ -109,3 +109,54 @@ async def delete_employee(session: AsyncSession, emp_id: int) -> bool:
     await session.delete(emp)
     await session.commit()
     return True
+
+
+# Добавьте эти функции в конец app/crud.py
+
+async def get_employees_paginated(
+        session: AsyncSession, skip: int = 0, limit: int = 100
+) -> List[Employee]:
+    """Получение списка сотрудников с пагинацией"""
+    result = await session.execute(
+        select(Employee).offset(skip).limit(limit)
+    )
+    return list(result.scalars().all())
+
+
+async def get_department_ids_recursive(
+        session: AsyncSession, dept_id: int
+) -> List[int]:
+    """Вспомогательная функция: получает ID подразделения и всех его дочерних подразделений"""
+    all_depts = await get_departments(session)
+
+    dept_ids = [dept_id]
+
+    def collect_children(parent: int):
+        for d in all_depts:
+            if d.parent_id == parent:
+                dept_ids.append(d.id)
+                collect_children(d.id)
+
+    collect_children(dept_id)
+    return dept_ids
+
+
+async def get_employees_by_department(
+        session: AsyncSession, dept_id: int, include_children: bool = False
+) -> List[Employee]:
+    """Получение сотрудников подразделения (с опцией включения дочерних отделов)"""
+    if include_children:
+        target_ids = await get_department_ids_recursive(session, dept_id)
+        result = await session.execute(
+            select(Employee).filter(Employee.department_id.in_(target_ids))
+        )
+    else:
+        result = await session.execute(
+            select(Employee).filter(Employee.department_id == dept_id)
+        )
+    return list(result.scalars().all())
+
+
+
+
+
