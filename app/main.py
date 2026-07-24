@@ -1,15 +1,24 @@
 from typing import List
 from fastapi import FastAPI, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+
 from sqladmin import Admin, ModelView
 
-from app.database import get_db, engine, Base
+from app.database import get_db, engine, Base, AsyncSessionLocal
 from app import crud, schemas
-from app.models import Department, Employee
+from app.models import Department, Employee, User, UserRole
+from app.auth import get_password_hash
 
 from fastapi.templating import Jinja2Templates
 from fastapi.requests import Request
 from fastapi.responses import HTMLResponse
+
+from fastapi.security import OAuth2PasswordRequestForm
+from app.auth import verify_password, create_access_token
+
+from app.auth import require_role
+from app.models import UserRole
 
 app = FastAPI(
     title="Organization Structure API",
@@ -22,12 +31,50 @@ app = FastAPI(
 # СОБЫТИЯ ПРИЛОЖЕНИЯ (Startup)
 # ==========================================
 
+from app.database import AsyncSessionLocal # или ваша фабрика сессий, например async_sessionmaker
+
 @app.on_event("startup")
 async def startup():
-    """Автоматически создает таблицы в базе данных при запуске приложения"""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
+    # Создаем тестовых пользователей при старте
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(User))
+        if not result.scalars().first():
+            admin_user = User(
+                username="admin",
+                hashed_password=get_password_hash("admin123"),
+                role=UserRole.ADMIN,
+            )
+            viewer_user = User(
+                username="viewer",
+                hashed_password=get_password_hash("viewer123"),
+                role=UserRole.VIEWER,
+            )
+            session.add_all([admin_user, viewer_user])
+            await session.commit()
+
+
+@app.post("/token", tags=["Auth"])
+async def login_for_access_token(
+        form_data: OAuth2PasswordRequestForm = Depends(),
+        db: AsyncSession = Depends(get_db)
+):
+    result = await db.execute(select(User).where(User.username == form_data.username))
+    user = result.scalar_one_or_none()
+
+    if not user or not verify_password(form_data.password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Неверное имя пользователя или пароль",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    access_token = create_access_token(
+        data={"sub": user.username, "role": user.role.value}
+    )
+    return {"access_token": access_token, "token_type": "bearer"}
 
 # ==========================================
 # АДМИН-ПАНЕЛЬ (SQLAdmin)
@@ -96,11 +143,7 @@ def build_department_tree(
 # ЭНДПОИНТЫ ДЛЯ ПОДРАЗДЕЛЕНИЙ (Departments)
 # ==========================================
 
-@app.post(
-    "/departments/",
-    response_model=schemas.DepartmentResponse,
-    status_code=status.HTTP_201_CREATED,
-)
+@app.post("/departments/", response_model=schemas.DepartmentResponse, status_code=201, dependencies=[Depends(require_role([UserRole.ADMIN]))])
 async def create_department(
     dept_in: schemas.DepartmentCreate, db: AsyncSession = Depends(get_db)
 ):
@@ -137,7 +180,11 @@ async def read_department(dept_id: int, db: AsyncSession = Depends(get_db)):
     return dept
 
 
-@app.put("/departments/{dept_id}", response_model=schemas.DepartmentResponse)
+@app.put(
+    "/departments/{dept_id}",
+    response_model=schemas.DepartmentResponse,
+    dependencies=[Depends(require_role([UserRole.ADMIN]))]
+)
 async def update_department(
     dept_id: int,
     dept_in: schemas.DepartmentUpdate,
@@ -150,7 +197,7 @@ async def update_department(
     return dept
 
 
-@app.delete("/departments/{dept_id}", status_code=status.HTTP_204_NO_CONTENT)
+@app.delete("/departments/{dept_id}", status_code=204, dependencies=[Depends(require_role([UserRole.ADMIN]))])
 async def delete_department(dept_id: int, db: AsyncSession = Depends(get_db)):
     """Удалить подразделение"""
     success = await crud.delete_department(db, dept_id)

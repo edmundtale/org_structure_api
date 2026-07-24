@@ -9,31 +9,38 @@
     <!-- FontAwesome для иконок -->
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
-        body { background-color: #f8f9fa; }
+        body {
+            background-color: #f8f9fa;
+        }
+
         .tree ul {
             padding-left: 20px;
             list-style-type: none;
         }
+
         .tree li {
             margin: 8px 0;
             position: relative;
         }
+
         .dept-card {
             background: white;
             border-radius: 8px;
             padding: 10px 15px;
             border-left: 4px solid #0d6efd;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
             display: inline-flex;
             align-items: center;
             gap: 10px;
             cursor: pointer;
             transition: all 0.2s ease;
         }
+
         .dept-card:hover {
             transform: translateY(-2px);
-            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
         }
+
         .emp-badge {
             font-size: 0.85rem;
             background-color: #e9ecef;
@@ -41,6 +48,7 @@
             padding: 2px 8px;
             border-radius: 12px;
         }
+
         .employees-list {
             display: none;
             margin-top: 8px;
@@ -58,7 +66,13 @@
 <div class="container py-5">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2><i class="fa-solid fa-sitemap text-primary me-2"></i>Организационная структура</h2>
-        <a href="/admin" class="btn btn-outline-primary"><i class="fa-solid fa-gear me-1"></i>Админка</a>
+        <div>
+            <span id="user-info" class="me-3 fw-bold text-secondary"></span>
+            <button id="logout-btn" class="btn btn-outline-danger d-none" onclick="logout()">
+                <i class="fa-solid fa-right-from-bracket me-1"></i>Выйти
+            </button>
+            <a href="/admin" class="btn btn-outline-primary ms-2"><i class="fa-solid fa-gear me-1"></i>Админка</a>
+        </div>
     </div>
 
     <div class="card shadow-sm p-4">
@@ -71,11 +85,119 @@
     </div>
 </div>
 
+<!-- Модальное окно Входа (Login Modal) -->
+<div class="modal fade" id="loginModal" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title"><i class="fa-solid fa-lock me-2"></i>Авторизация</h5>
+            </div>
+            <div class="modal-body p-4">
+                <div id="login-error" class="alert alert-danger d-none"></div>
+                <form id="login-form" onsubmit="handleLogin(event)">
+                    <div class="mb-3">
+                        <label class="form-label">Имя пользователя</label>
+                        <input type="text" id="username" class="form-control" placeholder="admin или viewer" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Пароль</label>
+                        <input type="password" id="password" class="form-control" placeholder="******" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">Войти</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Bootstrap JS -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
 <script>
-    // Загружаем дерево отделов из нашего API
+    let loginModal;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        loginModal = new bootstrap.Modal(document.getElementById('loginModal'));
+        checkAuthAndLoad();
+    });
+
+    // Проверка токена и загрузка данных
+    function checkAuthAndLoad() {
+        const token = localStorage.getItem('access_token');
+        if (!token) {
+            showLoginModal();
+        } else {
+            document.getElementById('logout-btn').classList.remove('d-none');
+            fetchTree();
+        }
+    }
+
+    function showLoginModal() {
+        document.getElementById('tree-container').innerHTML =
+                '<div class="text-center text-muted py-3"><i class="fa-solid fa-lock fa-2x mb-2"></i><p>Требуется авторизация для просмотра дерева.</p></div>';
+        loginModal.show();
+    }
+
+    // Обработка логина
+    async function handleLogin(event) {
+        event.preventDefault();
+        const usernameInput = document.getElementById('username').value;
+        const passwordInput = document.getElementById('password').value;
+        const errorDiv = document.getElementById('login-error');
+
+        errorDiv.classList.add('d-none');
+
+        const formData = new URLSearchParams();
+        formData.append('username', usernameInput);
+        formData.append('password', passwordInput);
+
+        try {
+            const response = await fetch('/token', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                body: formData
+            });
+
+            if (!response.ok) {
+                throw new Error('Неверный логин или пароль');
+            }
+
+            const data = await response.json();
+            localStorage.setItem('access_token', data.access_token);
+            loginModal.hide();
+            document.getElementById('logout-btn').classList.remove('d-none');
+            fetchTree();
+        } catch (err) {
+            errorDiv.textContent = err.message;
+            errorDiv.classList.remove('d-none');
+        }
+    }
+
+    // Выход
+    function logout() {
+        localStorage.removeItem('access_token');
+        document.getElementById('logout-btn').classList.add('d-none');
+        showLoginModal();
+    }
+
+    // Функция выполнения авторизованных REST-запросов
+    async function authFetch(url) {
+        const token = localStorage.getItem('access_token');
+        const response = await fetch(url, {
+            headers: {'Authorization': `Bearer ${token}`}
+        });
+
+        if (response.status === 401 || response.status === 403) {
+            logout();
+            throw new Error('Сессия истекла или недостаточно прав');
+        }
+        return response;
+    }
+
+    // Загрузка дерева
     async function fetchTree() {
         try {
-            const response = await fetch('/departments/tree');
+            const response = await authFetch('/departments/tree');
             const data = await response.json();
             const container = document.getElementById('tree-container');
 
@@ -87,12 +209,10 @@
             container.innerHTML = buildTreeHTML(data);
         } catch (error) {
             console.error('Ошибка загрузки:', error);
-            document.getElementById('tree-container').innerHTML =
-                '<div class="alert alert-danger">Не удалось загрузить структуру отделов.</div>';
         }
     }
 
-    // Рекурсивный генератор HTML-списка
+    // Генерация HTML структуры
     function buildTreeHTML(nodes) {
         let html = '<ul>';
         for (const node of nodes) {
@@ -114,7 +234,7 @@
         return html;
     }
 
-    // Загрузка сотрудников при клике на плашку отдела
+    // Раскрытие сотрудников
     async function toggleEmployees(deptId) {
         const el = document.getElementById(`employees-${deptId}`);
         if (el.style.display === 'block') {
@@ -124,7 +244,7 @@
 
         el.style.display = 'block';
         try {
-            const res = await fetch(`/departments/${deptId}/employees`);
+            const res = await authFetch(`/departments/${deptId}/employees`);
             const employees = await res.json();
 
             if (employees.length === 0) {
@@ -144,12 +264,9 @@
             listHtml += '</ul>';
             el.innerHTML = listHtml;
         } catch (err) {
-            el.innerHTML = '<span class="text-danger small">Ошибка загрузки сотрудников.</span>';
+            el.innerHTML = '<span class="text-danger small">Ошибка загрузки.</span>';
         }
     }
-
-    // Старт
-    fetchTree();
 </script>
 </body>
 </html>
